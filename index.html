@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#171717">
+<title>CHATXP AI V2</title>
+<style>
+:root{color-scheme:dark;--bg:#212121;--panel:#171717;--card:#2b2b2b;--green:#00e676;--muted:#999}
+*{box-sizing:border-box}
+body{margin:0;height:100dvh;background:var(--bg);color:#f5f5f5;font-family:Arial, sans-serif;display:flex;overflow:hidden}
+button,input{font:inherit}
+button{cursor:pointer}
+.sidebar{width:270px;background:var(--panel);padding:16px;display:flex;flex-direction:column;gap:12px;flex-shrink:0}
+.brand{color:var(--green);font-size:22px;font-weight:800;padding:5px 3px 12px}
+.new-chat{background:#292929;color:white;border:1px solid #3b3b3b;border-radius:12px;padding:13px;text-align:left}
+.new-chat:hover,.history-item:hover{background:#343434}
+.history-title{font-size:12px;color:var(--muted);margin:12px 4px 0}
+#history{overflow:auto;display:flex;flex-direction:column;gap:6px}
+.history-item{border:0;background:transparent;color:#ddd;text-align:left;padding:11px;border-radius:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sidebar-foot{margin-top:auto;color:#888;font-size:12px;line-height:1.6}
+.main{min-width:0;flex:1;display:flex;flex-direction:column}
+.topbar{height:58px;border-bottom:1px solid #333;display:flex;align-items:center;justify-content:center;position:relative;font-weight:700}
+.menu-btn{display:none;position:absolute;left:12px;background:transparent;color:white;border:0;font-size:22px}
+#chat{flex:1;overflow-y:auto;padding:26px max(18px,calc((100% - 850px)/2));display:flex;flex-direction:column;gap:18px;scroll-behavior:smooth}
+.welcome{margin:auto;max-width:650px;text-align:center;color:#ddd;line-height:1.8}
+.welcome h1{font-size:30px;color:var(--green);margin-bottom:8px}
+.msg{max-width:min(82%,760px);padding:14px 16px;border-radius:16px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.user{align-self:flex-end;background:var(--green);color:#07140c;border-bottom-right-radius:5px}
+.ai{align-self:flex-start;background:var(--card);color:#f5f5f5;border-bottom-left-radius:5px}
+.msg-actions{display:flex;gap:8px;margin-top:8px}
+.msg-actions button{background:transparent;border:1px solid #555;color:#bbb;border-radius:7px;padding:5px 9px;font-size:12px}
+.typing{color:#aaa;font-style:italic}
+.composer-wrap{padding:12px 18px 18px}
+.composer{max-width:850px;margin:auto;display:flex;gap:10px;background:#2b2b2b;border:1px solid #444;border-radius:28px;padding:7px 8px 7px 17px}
+#prompt{flex:1;min-width:0;background:transparent;color:white;border:0;outline:none;font-size:15px;padding:9px 0}
+#send{width:43px;height:43px;border:0;border-radius:50%;background:var(--green);color:#06150b;font-size:21px;font-weight:bold}
+#send:disabled{opacity:.5;cursor:not-allowed}
+.hint{text-align:center;color:#888;font-size:11px;margin-top:9px}
+.empty{color:#888;font-size:13px;padding:8px}
+@media(max-width:700px){
+ .sidebar{display:none;position:absolute;z-index:5;inset:0 auto 0 0;width:280px;box-shadow:10px 0 40px #0009}
+ .sidebar.open{display:flex}
+ .menu-btn{display:block}
+ #chat{padding:20px 13px}
+ .msg{max-width:92%}
+ .composer-wrap{padding:10px 10px 14px}
+ .welcome h1{font-size:25px}
+}
+</style>
+</head>
+<body>
+<aside class="sidebar" id="sidebar">
+  <div class="brand">⚡ CHATXP</div>
+  <button class="new-chat" id="newChat">＋ New Chat</button>
+  <div class="history-title">RECENT CHATS</div>
+  <div id="history"></div>
+  <div class="sidebar-foot">By Hamza Arain<br>CHATXP AI V2 · Powered by Gemini</div>
+</aside>
+
+<main class="main">
+  <header class="topbar">
+    <button class="menu-btn" id="menuBtn" aria-label="Open menu">☰</button>
+    CHATXP <span style="color:var(--green);margin-left:6px">AI V2</span>
+  </header>
+  <section id="chat" aria-live="polite">
+    <div class="welcome">
+      <h1>Assalam-o-Alaikum! 👋</h1>
+      Main CHATXP hun. Aap mujh se parhai, technology, science, history aur rozmarra ke sawalat pooch sakte hain.
+      <br><br><b>Apna sawal neeche likhein.</b>
+    </div>
+  </section>
+  <footer class="composer-wrap">
+    <form class="composer" id="chatForm">
+      <input id="prompt" autocomplete="off" placeholder="CHATXP se kuch bhi poochho..." maxlength="12000" aria-label="Your message">
+      <button id="send" type="submit" aria-label="Send message">↑</button>
+    </form>
+    <div class="hint">CHATXP AI ghalti kar sakta hai — zaroori maloomat verify kar lein.</div>
+  </footer>
+</main>
+
+<script>
+const chatEl = document.getElementById("chat");
+const promptEl = document.getElementById("prompt");
+const historyEl = document.getElementById("history");
+const sendBtn = document.getElementById("send");
+const sidebar = document.getElementById("sidebar");
+const STORAGE_KEY = "chatxp_v2_chats";
+
+let chats = loadChats();
+let activeId = null;
+let busy = false;
+
+function loadChats() {
+  try {
+    const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    return Array.isArray(value) ? value : [];
+  } catch { return []; }
+}
+function saveChats() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
+}
+function makeId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+function currentChat() {
+  return chats.find(c => c.id === activeId);
+}
+function showWelcome() {
+  chatEl.replaceChildren();
+  const welcome = document.createElement("div");
+  welcome.className = "welcome";
+  const heading = document.createElement("h1");
+  heading.textContent = "Assalam-o-Alaikum! 👋";
+  const copy = document.createElement("div");
+  copy.textContent = "Main CHATXP hun. Apna sawal neeche likhein — main Roman Urdu mein jawab dene ki koshish karunga.";
+  welcome.append(heading, copy);
+  chatEl.append(welcome);
+}
+function renderMessage(message) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "msg " + (message.role === "user" ? "user" : "ai");
+  const content = document.createElement("div");
+  content.textContent = message.text;
+  wrapper.append(content);
+
+  if (message.role === "model") {
+    const actions = document.createElement("div");
+    actions.className = "msg-actions";
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.textContent = "Copy";
+    copy.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(message.text); copy.textContent = "Copied!"; }
+      catch { copy.textContent = "Copy unavailable"; }
+    });
+    actions.append(copy);
+    wrapper.append(actions);
+  }
+  chatEl.append(wrapper);
+}
+function renderChat() {
+  chatEl.replaceChildren();
+  const selected = currentChat();
+  if (!selected || selected.messages.length === 0) { showWelcome(); return; }
+  selected.messages.forEach(renderMessage);
+  chatEl.scrollTop = chatEl.scrollHeight;
+}
+function renderHistory() {
+  historyEl.replaceChildren();
+  if (!chats.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "Abhi koi chat nahi";
+    historyEl.append(empty);
+    return;
+  }
+  [...chats].sort((a,b) => b.updatedAt - a.updatedAt).forEach(item => {
+    const row = document.createElement("div");
+    row.style.display = "flex";
+    row.style.gap = "4px";
+    const open = document.createElement("button");
+    open.className = "history-item";
+    open.style.flex = "1";
+    open.textContent = item.title;
+    open.title = item.title;
+    open.addEventListener("click", () => {
+      activeId = item.id;
+      renderChat();
+      renderHistory();
+      sidebar.classList.remove("open");
+    });
+    const del = document.createElement("button");
+    del.className = "history-item";
+    del.textContent = "×";
+    del.title = "Delete chat";
+    del.addEventListener("click", () => {
+      if (!confirm("Is chat ko delete karna hai?")) return;
+      chats = chats.filter(c => c.id !== item.id);
+      if (activeId === item.id) activeId = null;
+      saveChats(); renderHistory(); renderChat();
+    });
+    row.append(open, del);
+    historyEl.append(row);
+  });
+}
+function newChat() {
+  activeId = null;
+  renderChat();
+  renderHistory();
+  promptEl.focus();
+  sidebar.classList.remove("open");
+}
+async function sendMessage(event) {
+  event.preventDefault();
+  const text = promptEl.value.trim();
+  if (!text || busy) return;
+
+  if (!currentChat()) {
+    activeId = makeId();
+    chats.unshift({
+      id: activeId,
+      title: text.slice(0, 42),
+      messages: [],
+      updatedAt: Date.now()
+    });
+  }
+  const selected = currentChat();
+  selected.messages.push({ role: "user", text });
+  selected.updatedAt = Date.now();
+  promptEl.value = "";
+  renderChat();
+  renderHistory();
+
+  const typing = document.createElement("div");
+  typing.className = "msg ai typing";
+  typing.textContent = "CHATXP soch raha hai...";
+  chatEl.append(typing);
+  chatEl.scrollTop = chatEl.scrollHeight;
+  busy = true;
+  sendBtn.disabled = true;
+
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: selected.messages.map(m => ({ role: m.role, text: m.text }))
+      })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Request fail ho gayi.");
+    selected.messages.push({ role: "model", text: data.answer });
+    selected.updatedAt = Date.now();
+    saveChats();
+    renderChat();
+    renderHistory();
+  } catch (error) {
+    typing.classList.remove("typing");
+    typing.textContent = "Maazrat, jawab nahi aa saka: " + error.message;
+    saveChats();
+  } finally {
+    busy = false;
+    sendBtn.disabled = false;
+    promptEl.focus();
+    chatEl.scrollTop = chatEl.scrollHeight;
+  }
+}
+
+document.getElementById("newChat").addEventListener("click", newChat);
+document.getElementById("chatForm").addEventListener("submit", sendMessage);
+document.getElementById("menuBtn").addEventListener("click", () => sidebar.classList.toggle("open"));
+renderHistory();
+renderChat();
+</script>
+</body>
+</html>
